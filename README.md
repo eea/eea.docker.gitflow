@@ -83,6 +83,14 @@ Updates local Dockerfiles(DEPENDENT_DOCKERFILE_URL) with the new release number.
 Version is calculated using current date - `YY.MM.DD` ( when HOTFIX variable is given -  `YY.MM.DD-RELEASE`)  or using a script located at the `EXTRACT_VERSION_SH` variable value, which is by default `src/docker/calculate_next_release.sh`
 Waits for dockerhub to finish the build succesfully before creating the Rancher Catalog release and triggering Dockerfile updates(DEPENDENT_DOCKERFILE_URL) and triggering Docker Hub repo builds (TRIGGER_RELEASE).
 
+The wait follows the GitHub commit statuses of the released tag (GIT_ORG/GIT_NAME), not the Docker Hub build history: the image can come from the Docker Hub automated build (status `ci/dockercloud-stage`) or from the Jenkins build of the tag, when its Jenkinsfile pushes the image. It succeeds as soon as the tag is on Docker Hub, and stops at once with the link to the failed build when the builds that reported have all failed. Variables:
+1. TIME_TO_WAIT_START - seconds/10 without any result before using TRIGGER_MAIN_URL once, default 30
+1. TIME_TO_WAIT_NO_RESULT - minutes without any image or build result before failing, default 90 (Docker Hub reports only when its build ends)
+1. TIME_TO_WAIT_AFTER_JENKINS - minutes to wait for the image or a Docker Hub result after the Jenkins build of the tag ended, default 30
+1. TIME_TO_WAIT_RELEASE - overall limit in minutes, default 240
+
+If a repository's Jenkinsfile pushes the image, disable its Docker Hub automated build: a failed automated build is ignored while the Jenkins build runs, but the two builds should not push the same tag.
+
 To run from jenkins:
 
 > $docker run -i --rm --name="$BUILD_TAG-nightlyrelease" -e GIT_BRANCH="$BRANCH_NAME" -e GIT_ORG="$GIT_ORG" -e GIT_NAME="$GIT_NAME" -e DOCKERHUB_REPO="$DOCKERHUB_REPO" -e GIT_TOKEN="$GIT_TOKEN" -e DOCKERHUB_USER="$DOCKERHUB_USER" -e DOCKERHUB_PASS="$DOCKERHUB_PASS"  -e DEPENDENT_DOCKERFILE_URL="devel/Dockerfile ORG/REPO/blob/BRANCH/PATH_TO_Dockerfile"  -e TRIGGER_MAIN_URL="$TRIGGER_MAIN_URL" -e TRIGGER_RELEASE="DOCKERHUB_RELATED_REPO1;TRIGGER1 DOCKERHUB_RELATED_REPO2;TRIGGER2" eeacms/gitflow'

@@ -119,15 +119,74 @@ get_dockerhub_buildhistory()
      curl -s -L -H "Authorization: JWT ${JWT_DOCKERHUB_TOKEN}" --retry 5 --retry-delay 10 --max-time 15 -XGET "https://hub.docker.com/api/audit/v1/action/?include_related=true&limit=${number_history}&object=/api/repo/v1/repository/${repo}/" 
 
      sleep 20
-     let count=count-1
+     # not "let": it returns 1 when the result is 0, which ends the caller
+     # (set -e) without any message after the last retry
+     count=$(( count - 1 ))
    fi
  done
- 
+
  if [ $( echo "$buildhistory" | grep "meta" | wc -l ) -eq 0 ]; then
     echo "Check build history result, it looks like there is a problem"
     echo "$buildhistory"
  fi
 
+}
+
+# Reads the GitHub commit statuses of repository $1 (org/name) at ref $2 (tag,
+# branch or commit), keeping only the statuses created at or after $3 (UTC,
+# 2006-01-02T15:04:05Z), and sets:
+#   github_dockerhub_state, github_dockerhub_url - the newest Docker Hub automated
+#       build status ("ci/dockercloud-stage"): pending, success, failure, error or none
+#   github_jenkins_state, github_jenkins_url - the newest status of the Jenkins build
+#       of job $4 (the tag, or master), recognised by .../job/<job>/<n>/ in its URL
+# Docker Hub does not say which tag a status is for, so a commit that is both a tag
+# and the head of master can carry the statuses of both builds.
+# A GitHub API error leaves every state at "none", so the caller just waits.
+get_github_build_states()
+{
+  local status_repo=$1 status_ref=$2 status_since=$3 jenkins_job=$4
+  local statuses job_path
+  local auth=()
+
+  github_dockerhub_state=none
+  github_dockerhub_url=""
+  github_jenkins_state=none
+  github_jenkins_url=""
+
+  if [ -n "$GIT_TOKEN" ]; then
+    auth=(-H "Authorization: bearer $GIT_TOKEN")
+  fi
+
+  if ! statuses=$(curl -s -f -L "${auth[@]}" --retry 3 --retry-delay 5 --max-time 20 "https://api.github.com/repos/${status_repo}/commits/${status_ref}/statuses?per_page=100"); then
+    echo "Could not read the GitHub statuses of ${status_repo}@${status_ref}, will retry"
+    return 0
+  fi
+
+  job_path="/job/$(jq -rn --arg j "$jenkins_job" '$j|@uri')/"
+
+  read -r github_dockerhub_state github_dockerhub_url < <(echo "$statuses" | jq -r --arg since "$status_since" \
+    '([.[] | select(.context == "ci/dockercloud-stage" and .created_at >= $since)][0] // {state: "none"}) | "\(.state) \(.target_url // "")"')
+
+  read -r github_jenkins_state github_jenkins_url < <(echo "$statuses" | jq -r --arg since "$status_since" --arg job "$job_path" \
+    '([.[] | select((.context | startswith("continuous-integration/jenkins/")) and ((.target_url // "") | contains($job)) and .created_at >= $since)][0] // {state: "none"}) | "\(.state) \(.target_url // "")"')
+
+  return 0
+}
+
+# Returns 0 when tag $2 of Docker Hub repository $1 exists and, if $3 is given
+# (UTC, 2006-01-02T15:04:05Z), was pushed at or after $3.
+dockerhub_tag_ready()
+{
+  local repo=$1 tag=$2 since=$3 updated
+
+  updated=$(curl -s -f -L --max-time 20 "https://hub.docker.com/v2/repositories/${repo}/tags/${tag}/" | jq -r '.last_updated // empty') || return 1
+  if [ -z "$updated" ]; then
+    return 1
+  fi
+  if [ -n "$since" ] && [[ "$updated" < "$since" ]]; then
+    return 1
+  fi
+  return 0
 }
 
 pad_letter_in_versions() {

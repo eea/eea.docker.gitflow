@@ -231,7 +231,7 @@ $latestTag2" | grep -v alpha | grep -v beta | sort --sort=version | tail -n 1)
 
     echo "-------------------------------------------------------------------------------"
 
-    /dockerhub_release_wait.sh ${DOCKERHUB_REPO} $version $TRIGGER_MAIN_URL
+    GITHUB_STATUS_REPO=${GIT_ORG}/${GIT_NAME} /dockerhub_release_wait.sh ${DOCKERHUB_REPO} $version $TRIGGER_MAIN_URL
 
 
     echo "-------------------------------------------------------------------------------"
@@ -394,7 +394,7 @@ $old_version" | sort  --sort=version | tail -n 1)
     if [ -n "$TRIGGER_WAIT_FOR_LATEST" ]; then
          git_commit=$(git log -n 1 --pretty=format:"%H")
          echo "Will check if ${DOCKERHUB_REPO}:latest release with commit $git_commit is done before starting the dependent triggers"
-         GIT_COMMIT=$git_commit /dockerhub_release_wait.sh ${DOCKERHUB_REPO} latest $TRIGGER_MAIN_URL	 
+         GIT_COMMIT=$git_commit GITHUB_STATUS_REPO=${GIT_ORG}/${GIT_NAME} /dockerhub_release_wait.sh ${DOCKERHUB_REPO} latest $TRIGGER_MAIN_URL	 
 	 
     fi	 
 
