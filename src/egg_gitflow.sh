@@ -667,13 +667,21 @@ if [[ "$GIT_BRANCH" == "master" ]] || [[ " $GIT_RELEASE_BRANCHES " == *" $GIT_BR
             if [ $(echo "$pypi_releases" | grep -ciE ">$(egg_name_regex "$EGG_NAME")-${version}\.(tar\.gz|zip)<") -eq 0 ]; then
                echo "Starting the release ${new_dist_file} on PyPi repo"
 
+               # PyPI only accepts API tokens, always with the username __token__;
+               # the token may come in PYPI_TOKEN or, as a pypi- prefixed value, in PYPI_PASSWORD
                if [ -n "$PYPI_TOKEN" ]; then
-	            sed "s/PYPI_TOKEN/$PYPI_TOKEN/" /pypirc_template > ~/.pypirc
-                    cat ~/.pypirc
-                    timeout 290 twine upload --verbose  dist/${new_dist_file}
-                else
-                    timeout 290 twine upload -u ${PYPI_USERNAME} -p ${PYPI_PASSWORD}  --verbose  dist/${new_dist_file}
-                fi
+                    pypi_user="__token__"
+                    pypi_pass="$PYPI_TOKEN"
+               elif [[ "$PYPI_PASSWORD" == pypi-* ]]; then
+                    pypi_user="__token__"
+                    pypi_pass="$PYPI_PASSWORD"
+               else
+                    pypi_user="$PYPI_USERNAME"
+                    pypi_pass="$PYPI_PASSWORD"
+               fi
+               # env vars, not -u/-p, so the credentials do not show in the process list
+               TWINE_USERNAME="$pypi_user" TWINE_PASSWORD="$pypi_pass" \
+                    timeout 290 twine upload --non-interactive --verbose dist/${new_dist_file}
 
                echo "Release ${new_dist_file} done on PyPi"
             else
